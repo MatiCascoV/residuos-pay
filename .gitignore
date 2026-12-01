@@ -1,2 +1,17 @@
 __pycache__/
 _sitio/
+.claude/
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+*.log
+.vscode/
+.idea/
+node_modules/
+.DS_Store
+Thumbs.db
+desktop.ini
