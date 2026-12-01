@@ -4,7 +4,7 @@ Herramienta de la **Intendencia de Paysandú · UGACC** para ayudar a los vecino
 
 Se abre en el navegador del celular, sin instalar nada desde una tienda.
 
-**https://maticascov.github.io/clasifica-paysandu/**
+**https://maticascov.github.io/residuos-pay/**
 
 ## Cómo se usa
 
@@ -71,7 +71,7 @@ python herramientas/probar.py
 
 El workflow `.github/workflows/pages.yml` corre en cada push a `main`: valida el paquete, arma el sitio sin las herramientas ni este README y lo despliega a GitHub Pages con las acciones oficiales. En la configuración del repositorio, Pages tiene que estar en **Source: GitHub Actions**.
 
-Todas las rutas son relativas, así que la web vive bien bajo `/clasifica-paysandu/`.
+Todas las rutas son relativas, así que la web vive bien bajo `/residuos-pay/`.
 
 ## Licencia
 
