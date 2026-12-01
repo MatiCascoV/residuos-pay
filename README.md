@@ -33,13 +33,17 @@ herramientas/           validador, pruebas y generador de íconos (no se publica
 
 Peso aproximado: unos 75 KB en la primera carga (con gzip) y unos 140 KB en total, contando el contenido y todo lo que se guarda para usar sin conexión.
 
-## Cómo actualizar el contenido
+## Actualizar el contenido
 
-Todo lo que dice la web sale de `datos/paquete.json`. Para actualizarlo:
+La web no lee el paquete de contenido de la app directamente: usa una copia reducida que tiene solo los campos que muestra (sin notas ni datos de revisión interna). Para actualizarla:
 
-1. Reemplazá `datos/paquete.json` por la versión nueva.
-2. Corré el validador: `node herramientas/validar.mjs` (necesita Node 18 o más; no tiene dependencias). Verifica que el paquete carga, que todas las referencias existen y que todos los caminos del árbol terminan en un resultado.
+1. Con el paquete de contenido de la app a mano, corré:
+   `node herramientas/paquete-publico.mjs ruta/al/paquete-de-la-app.json`
+   Eso escribe `datos/paquete.json` (lista blanca de campos, minificado). Necesita Node 18 o más y no tiene dependencias.
+2. Corré el validador: `node herramientas/validar.mjs`. Verifica que el paquete carga, que todas las referencias existen y que todos los caminos del árbol terminan en un resultado.
 3. Subí el cambio a `main`. El workflow vuelve a validar y publica solo.
+
+Si la web llega a usar un campo nuevo, hay que sumarlo a la lista de `herramientas/paquete-publico.mjs`.
 
 Los celulares que ya tienen la web guardada reciben el contenido nuevo la próxima vez que la abren (se muestra lo guardado al instante y se baja la versión nueva en segundo plano).
 
