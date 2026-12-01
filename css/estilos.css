@@ -202,10 +202,11 @@ h1[tabindex="-1"]:focus, [tabindex="-1"]:focus { outline: none; }
 .sin-resultados p { margin-top: .375rem; color: var(--tinta2); font-size: 1rem; }
 .sin-resultados .leng { margin-top: .75rem; }
 
-.tipos {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
-  gap: .625rem .75rem; padding: .625rem var(--g) .25rem;
-}
+.tipos-caja { container-type: inline-size; padding: .625rem var(--g) .25rem; }
+/* siempre de a dos (2×2); una sola columna solo si no entran dos tarjetas legibles o con letra grande */
+.tipos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .625rem .75rem; }
+.tipos--impar, body.letra-grande .tipos { grid-template-columns: minmax(0, 1fr); }
+@container (max-width: 17.5rem) { .tipos { grid-template-columns: minmax(0, 1fr); } }
 .tipo {
   --fondo: #1C6A39; --titulo: #fff; --bajada: #D9E8DE; --canto: #0E4022; --borde: #1C6A39; --acento: #1C6A39;
   position: relative; display: block; min-height: 7.375rem; padding: .75rem .75rem .875rem .875rem;
@@ -217,8 +218,14 @@ h1[tabindex="-1"]:focus, [tabindex="-1"]:focus { outline: none; }
 .tipo:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--canto); }
 .tipo:focus-visible { outline-offset: 4px; }
 .tipo .ico { color: var(--titulo); }
-.tipo-t { display: block; margin-top: .75rem; font-weight: 700; font-size: 1.125rem; line-height: 1.15; }
-.tipo-b { display: block; margin-top: .1875rem; font-size: 1rem; line-height: 1.25; color: var(--bajada); }
+.tipo-t { display: block; margin-top: .75rem; font-weight: 700; font-size: 1.125rem; line-height: 1.15; text-wrap: balance; }
+.tipo-b { display: block; margin-top: .1875rem; font-size: 1rem; line-height: 1.25; color: var(--bajada); text-wrap: balance; }
+.tipo-v { display: flex; align-items: flex-start; gap: .375rem; margin-top: .5rem; font-size: 1rem; font-weight: 700; line-height: 1.2; color: var(--titulo); text-wrap: balance; }
+.tipo-v .cuadro { flex: none; width: .75rem; height: .75rem; margin-top: .25rem; border: 2px solid var(--titulo); background: var(--tacho, transparent); }
+.tipo[data-tacho="verde"] { --tacho: #1C6A39; }
+.tipo[data-tacho="negro"] { --tacho: #17191A; }
+.tipo-v .octogono { flex: none; width: 1rem; height: 1rem; margin-top: .125rem; }
+.sigue.sigue-vista { position: absolute; left: 0; right: 0; bottom: 0; padding: 1.25rem var(--g) .125rem; color: var(--tinta2); background: linear-gradient(rgba(243, 242, 238, 0), var(--papel) 55%); pointer-events: none; }
 .tipo .chev { position: absolute; right: .625rem; top: .875rem; color: var(--titulo); }
 .t-reciclables { --fondo: #1C6A39; --titulo: #fff; --bajada: #D9E8DE; --canto: #0E4022; --borde: #1C6A39; --acento: #1C6A39; }
 .t-organicos { --fondo: #C99464; --titulo: #17191A; --bajada: #2E1B0C; --canto: #17191A; --borde: #17191A; --acento: #6B4423; }
@@ -489,12 +496,12 @@ body.teclado #app[data-modo="inicio"] #base { display: none; }
 body.letra-grande .rotulo-piso { display: none; }
 body.letra-grande .res { overflow-y: auto; }
 body.letra-grande .res-cuerpo { flex: none; overflow: visible; }
-body.letra-grande .sigue { display: none; }
+body.letra-grande .res .sigue { display: none; }
 body.letra-grande #vista { min-height: 50%; }
 @media (max-height: 30rem) {
   .res { overflow-y: auto; }
   .res-cuerpo { flex: none; overflow: visible; }
-  .sigue { display: none; }
+  .res .sigue { display: none; }
 }
 
 /* tabla de descarte: con letra muy grande o zoom las filas se apilan (rótulo arriba, texto abajo) */
@@ -507,3 +514,21 @@ body.letra-grande .tabla td { border-top: 0; }
   .tabla td { border-top: 0; }
 }
 body.letra-grande .jarra { display: none; }
+
+/* alturas bajas (mockup): tarjetas y tachos más compactos para que entren más tarjetas */
+@media (max-height: 43.75rem) {
+  .tipos { gap: .5rem .75rem; }
+  .tipos-caja { padding-top: .5rem; }
+  .tipo { min-height: 6.25rem; }
+  .tipo-t { margin-top: .5rem; }
+  .tipo-v { margin-top: .375rem; }
+}
+@media (max-height: 41.25rem) {
+  .tipo { padding-top: .625rem; padding-bottom: .75rem; }
+  .h-inicio { font-size: min(1.75rem, 12vw); }
+  .saludo { padding-top: .125rem; }
+  .buscador { margin-top: .5rem; }
+  .buscador .campo { min-height: 3.5rem; }
+}
+body.letra-grande .saludo { display: none; }
+body.letra-grande .buscador { margin-top: .5rem; }

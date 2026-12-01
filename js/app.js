@@ -219,6 +219,7 @@ function render() {
   pintarCapas(r, paso);
   conRolLista();
   pistaResultado();
+  pistaVista();
   estado.primeraVez = false;
 }
 
@@ -267,11 +268,17 @@ function pintarZona() {
   if (!buscandoAhora) {
     zona.innerHTML = `
       <h2 class="etiqueta-seccion">Explorá por tipo</h2>
-      <div class="tipos">${p.tipos.map((t, i) => `
-        <a class="tipo t-${esc(t.id)}" href="${armar({ vista: 'tipo', id: t.id })}" style="--i:${i}"
-          aria-label="${esc(`${t.titulo}: ${t.bajada.toLowerCase()}. Ver ficha`)}">
-          ${icono(t.id, 1.875)}<span class="tipo-t">${esc(t.titulo)}</span><span class="tipo-b">${esc(t.bajada)}</span>
-          <span class="chev">${icono('chevron', 1.375)}</span></a>`).join('')}</div>
+      <div class="tipos-caja"><div class="tipos${p.tipos.length % 2 ? ' tipos--impar' : ''}">${p.tipos.map((t, i) => {
+        const tacho = t.tacho === 'verde' ? 'Va al tacho verde' : t.tacho === 'negro' ? 'Va al tacho negro' : 'Guardalo aparte';
+        const unir = (s) => (s.split(' ').length > 2 ? s.replace(/ (\S+)$/, '\u00a0$1') : s); // las dos últimas palabras no se separan
+        const marca = t.tacho ? `<i class="cuadro" aria-hidden="true"></i>` : octogonoSVG();
+        return `
+        <a class="tipo t-${esc(t.id)}" href="${armar({ vista: 'tipo', id: t.id })}" style="--i:${i}" data-tacho="${esc(t.tacho ?? '')}"
+          aria-label="${esc(`${t.titulo}: ${t.bajada.toLowerCase()}. ${tacho}. Ver ficha`)}">
+          ${icono(t.id, 1.875)}<span class="tipo-t">${esc(t.titulo)}</span><span class="tipo-b">${esc(unir(t.bajada))}</span>
+          <span class="tipo-v">${marca}<span>${esc(unir(tacho))}</span></span>
+          <span class="chev">${icono('chevron', 1.375)}</span></a>`;
+      }).join('')}</div></div>
       <div class="aparte"><button type="button" class="btn-r" data-accion="sin-nombre"><span>No sé de qué tipo es</span><span class="circ">${icono('derecha', 1)}</span></button></div>`;
     return;
   }
@@ -674,6 +681,22 @@ window.addEventListener('popstate', () => {
 });
 
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); estado.instalar = e; });
+
+/** "Sigue más abajo ↓" en el inicio cuando las tarjetas no entran enteras sobre la base. */
+function pistaVista() {
+  const p = $('#sigue-vista'), v = el.vista;
+  if (!p) return;
+  const actualizar = () => {
+    p.hidden = !(el.app.dataset.modo === 'inicio' && !$('#resultado') && v.scrollHeight - v.scrollTop - v.clientHeight > 6);
+  };
+  if (!v.dataset.pista) {
+    v.dataset.pista = '1';
+    v.addEventListener('scroll', actualizar, { passive: true });
+    window.addEventListener('resize', actualizar);
+  }
+  requestAnimationFrame(actualizar);
+  setTimeout(actualizar, 700);
+}
 
 /** "Sigue más abajo ↓" cuando el resultado no entra entero. */
 function pistaResultado() {
