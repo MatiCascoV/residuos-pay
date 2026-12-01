@@ -1,6 +1,5 @@
 // Lógica del asistente: texto, paquete, motor del árbol y buscador.
-// Es una traducción fiel de la lógica de la app de Android: mismas respuestas
-// para los mismos caminos. No toca el documento ni el navegador, así que se
+// Mismas respuestas para los mismos caminos del árbol. No toca el documento ni el navegador, así que se
 // puede probar en Node (herramientas/validar.mjs).
 
 const SIN_TILDE = {

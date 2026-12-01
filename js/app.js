@@ -8,7 +8,7 @@ import { tachoSVG, octogonoSVG, icono, tilde, cruz, JARRA, BORDE_TIERRA } from '
 import { svgObjeto } from './objetos.js';
 
 const NOMBRE_APP = 'Clasificá Paysandú';
-const SIN_FUENTE = 'Intendencia de Paysandú · UGACC';
+const SIN_FUENTE = 'Intendencia de Paysandú · UGACC (en revisión)';
 const AVISO_REVISION = 'Esta respuesta está en revisión.';
 const FRASE_SIN_NOMBRE = 'Vamos con preguntas.';
 
@@ -130,7 +130,7 @@ function pintarCabecera(modo) {
   if (estado.claveCabecera === clave) return;
   estado.claveCabecera = clave;
   const menu = btnR({ texto: 'Menú', ico: 'menu', id: 'btn-menu', accion: 'menu',
-    extra: 'aria-haspopup="true" aria-expanded="false"' });
+    extra: 'aria-expanded="false" aria-controls="capa-menu"' });
   if (modo === 'ficha' || modo === 'pagina') {
     el.cabecera.innerHTML = btnR({ texto: 'Atrás', etiqueta: 'Atrás: volver', ico: 'izquierda', accion: 'atras', clase: 'al-inicio' })
       + (modo === 'ficha' ? menu : '');
@@ -168,6 +168,11 @@ function actualizarBase(modo, objeto = null, no = false) {
 // -------------------------------------------------------------- render
 
 let evitarFoco = true; // en la primera carga no se mueve el foco: la persona no tocó nada todavía
+
+function conRolLista() {
+  // VoiceOver de Safari no lee como lista las ul/ol con list-style:none sin este rol
+  $$('ul, ol').forEach((l) => l.setAttribute('role', 'list'));
+}
 
 function render() {
   const r = parsear();
@@ -212,6 +217,8 @@ function render() {
   }
   pintarResultado(hayResultado ? paso : null, lleno, cambioVista);
   pintarCapas(r, paso);
+  conRolLista();
+  pistaResultado();
   estado.primeraVez = false;
 }
 
@@ -221,8 +228,8 @@ function vistaInicio() {
   titulo('');
   el.vista.innerHTML = `
     <div class="vista" id="inicio">
-      <p class="saludo" data-oculta-buscando>${esc(saludo())}</p>
-      <h1 class="cartel h-inicio" tabindex="-1" data-oculta-buscando>¿Qué tenés en la mano?</h1>
+      <p class="saludo">${esc(saludo())}</p>
+      <h1 class="cartel h-inicio" tabindex="-1">¿Qué tenés en la mano?</h1>
       <form class="buscador" role="search" id="form-buscar" action="#">
         <div class="campo">
           <span class="buscar-lupa">${icono('lupa', 1.375)}</span>
@@ -246,11 +253,12 @@ function pintarZona() {
   if (!zona) return;
   const p = estado.paquete;
   const buscandoAhora = buscando();
-  $$('[data-oculta-buscando]').forEach((n) => { n.hidden = buscandoAhora; });
+  $('.saludo')?.toggleAttribute('hidden', buscandoAhora);
+  $('.h-inicio')?.classList.toggle('solo-lectores', buscandoAhora);
   $('#borrar-lugar').innerHTML = estado.consulta
     ? btnR({ texto: '', etiqueta: 'Borrar y empezar de nuevo', ico: 'cerrar', accion: 'borrar' }) : '';
 
-  if (estado.carga === 'cargando') { zona.innerHTML = ''; return; }
+  if (estado.carga === 'cargando') { zona.innerHTML = '<p class="cargando etiqueta-seccion" role="status">Cargando las reglas…</p>'; return; }
   if (estado.carga === 'error') {
     zona.innerHTML = `<div class="error-carga" role="alert"><h2 class="cartel">No pude cargar las reglas.</h2>
       <p>Revisá tu conexión y probá de nuevo.</p>${btnR({ texto: 'Reintentar', ico: 'repetir', accion: 'reintentar' })}</div>`;
@@ -294,7 +302,10 @@ function enviarBusqueda() {
   const p = estado.paquete;
   if (!p || !buscando()) return;
   const c = coincidencias();
-  if (c.length === 1) navegar(armar({ vista: 'r', id: c[0].residuo.id }));
+  if (c.length > 1) {
+    anunciar('Elegí uno de la lista');
+    $('.zona-buscar a.leng')?.focus();
+  } else if (c.length === 1) navegar(armar({ vista: 'r', id: c[0].residuo.id }));
   else if (c.length === 0) navegar(armar({ vista: 'r', id: p.residuoGeneral.id }));
 }
 
@@ -330,11 +341,11 @@ function vistaConversacion(r, paso) {
 
   const filas = [
     `<li class="${previo < 0 ? 'nuevo' : ''}"><button type="button" class="renglon" data-accion="inicio"
-      aria-label="${esc(`Tu residuo: ${nombre}. Tocá para cambiarlo.`)}">${svgObjeto(residuo.pictograma, 2.25)}
+      aria-label="${esc(`Tu residuo: ${nombre}. Elegí para cambiarlo.`)}">${svgObjeto(residuo.pictograma, 2.25)}
       <span class="r-tu">Tu residuo:</span><span class="r-nombre">${esc(nombre)}</span>
       <span class="editar">${icono('repetir', .875)}</span></button></li>`,
     ...rastro.map((x, i) => `<li class="${i >= previo && previo >= 0 ? 'nuevo' : ''}"><button type="button" class="renglon" data-accion="volver" data-i="${i}"
-      aria-label="${esc(`${x.pregunta.rotulo}, tu respuesta: ${x.opcion.texto}. Tocá para cambiarla.`)}">
+      aria-label="${esc(`${x.pregunta.rotulo}, tu respuesta: ${x.opcion.texto}. Elegí para cambiarla.`)}">
       <span class="r-pre">${esc(x.pregunta.rotulo)}</span><span class="r-res">${esc(x.opcion.texto)}</span>
       <span class="editar">${icono('repetir', .875)}</span></button></li>`),
   ];
@@ -366,7 +377,7 @@ function htmlPregunta(q) {
   return `<div class="pregunta">
     <h1 class="cartel" tabindex="-1">${esc(q.texto)}</h1>
     ${q.ayuda ? `<p class="ayuda">${esc(q.ayuda)}</p>` : ''}
-    <div class="opciones ${dos ? 'dos' : ''}">${resto.map(opcion).join('')}</div>
+    <div class="opciones ${dos ? 'dos' : ''} ${dos && q.con_imagenes && resto.some((o) => o.pictograma) ? 'con-img' : ''}">${resto.map(opcion).join('')}</div>
     ${noSe.map((o) => `<div class="opciones nosabe-fila">${opcion(o)}</div>`).join('')}</div>`;
 }
 
@@ -396,7 +407,6 @@ function elegirOpcion(boton) {
   const r = parsear();
   const id = boton.dataset.op;
   boton.classList.add('elegida');
-  boton.setAttribute('aria-pressed', 'true');
   if (!boton.closest('.dos')) boton.querySelector('.leng-cuerpo').insertAdjacentHTML('beforeend', '<span class="elegido">elegido</span>');
   else boton.querySelector('.leng-texto').insertAdjacentHTML('beforeend', '<small class="elegido" style="color:var(--tinta);font-weight:700">elegido</small>');
   const ir = () => { delete el.vista.dataset.eligiendo; navegar(armar({ vista: 'r', id: r.id, resp: [...r.resp, id], flags: [...r.flags].filter((f) => f === 'sn') })); };
@@ -452,7 +462,7 @@ function pintarResultado(paso, lleno, cambioVista) {
   const dl = paso.resultado.donde_llevarlo;
   if (dl) {
     const lineas = [['Dónde', dl.ubicacion], ['Horario', dl.horario], ['Cómo entregarlo', dl.como_entregar], ['Mientras tanto', dl.mientras_tanto]].filter(([, v]) => v != null);
-    const pendiente = dl.estado === 'PENDIENTE';
+    const pendiente = dl.pendiente === true;
     filas.push(`<tr><th scope="row">${esc(paso.rotuloDondeLlevarlo)}</th><td>${lineas.length
       ? lineas.map(([k, v]) => `<div class="linea-dl"><b>${k}: </b>${esc(v)}</div>`).join('') + (pendiente ? `<div>${esc(p.textos.pendiente_donde_llevarlo)}</div>` : '')
       : esc(p.textos.pendiente_donde_llevarlo)}</td></tr>`);
@@ -465,8 +475,9 @@ function pintarResultado(paso, lleno, cambioVista) {
   const flecha = `<span style="${t === 'verde' ? 'color:var(--verde)' : t === 'negro' ? 'color:var(--tinta)' : 'color:#fff'}">${icono('derecha', 1.25)}</span>`;
   const html = `<section id="resultado" class="res ${t} ${sec ? 'lleno' : t === 'ninguno' ? 'especial' : 'duda'}" data-clave="${esc(clave)}" aria-label="Resultado">
     <div class="res-tope">${btnR({ texto: 'Salir', etiqueta: 'Salir al inicio', ico: 'cerrar', accion: 'inicio' })}</div>
-    <div class="res-cuerpo">${cuerpo}${aviso}${tabla}<div class="res-botones">${botones}</div></div>
-    <div class="res-pie"><button type="button" class="leng grande ${sec ? 'blanca' : 'tinta'}" data-accion="inicio">
+    <div class="res-cuerpo">${cuerpo}${aviso}${tabla}</div>
+    <p class="sigue" hidden aria-hidden="true">Sigue más abajo ↓</p>
+    <div class="res-pie"><div class="res-botones">${botones}</div><button type="button" class="leng grande ${sec ? 'blanca' : 'tinta'}" data-accion="inicio">
       <span class="leng-cuerpo">${flecha}<span class="leng-texto cartel" style="font-size:1.375rem;letter-spacing:0">Otro residuo</span></span></button></div>
   </section>`;
   (sec ? el.app : el.marco).insertAdjacentHTML('beforeend', html);
@@ -487,7 +498,7 @@ function vistaFicha(t) {
     filas.push(`<div class="mesada c${cols}">${ejemplos.slice(i, i + cols).map((e) => `<a class="cosa" href="${armar({ vista: 'r', id: e.id })}">${svgObjeto(e.pictograma, 3.75)}<span>${esc(e.atajo ?? e.nombre)}</span></a>`).join('')}</div>`);
   }
   const nota = t.nota ? `<p class="nota">${esc(t.nota)}</p>` : '';
-  const dondeTacho = t.en_que_tacho.replace(/(tacho (?:verde|negro))/, '<b>$1</b>');
+  const dondeTacho = esc(t.en_que_tacho).replace(/(tacho (?:verde|negro))/, '<b>$1</b>');
   const pic = t.tacho == null ? octogonoSVG() : tachoSVG(t.tacho, t.tacho === 'verde' ? 'Tacho verde' : 'Tacho negro');
   el.vista.innerHTML = `<article class="vista ficha t-${esc(t.id)}">
     <header class="ficha-cab">${icono(t.id, 2.5)}<h1 class="cartel" tabindex="-1">${esc(t.titulo)}</h1>
@@ -523,7 +534,7 @@ function vistaReglas() {
   el.vista.innerHTML = `<article class="vista pagina"><h1 class="cartel" tabindex="-1">Sobre las reglas</h1>
     <p class="caja" style="padding:.75rem;margin-left:var(--g)">${info ? `Reglas v${esc(info.version)} · ${esc(estado.paquete.fechaLegible)}` : 'Reglas sin cargar'}</p>
     <h2>¿Qué son estas reglas?</h2>
-    <p>Son las reglas de clasificación de residuos de Paysandú. Las respalda la Intendencia de Paysandú · UGACC y las revisa el equipo del proyecto.</p>
+    <p>Son reglas preparadas para la Intendencia de Paysandú · UGACC y están en revisión por su equipo. Pueden cambiar.</p>
     <h2>Fuente</h2><p>${SIN_FUENTE}</p>
     <h2>Tus datos</h2>
     <p>Esta página no guarda nada de lo que hacés ni de lo que buscás, no usa cookies, no usa la cámara, no pide tu ubicación ni datos personales. Después de la primera visita funciona sin conexión.</p></article>`;
@@ -559,7 +570,7 @@ function pintarCapas(r, paso) {
   if (abrirMenu) {
     const instalar = estado.instalar
       ? `<li><button type="button" data-accion="instalar">${icono('instalar', 1.375)}<span>Instalar en el celular</span></button></li>` : '';
-    el.capas.insertAdjacentHTML('beforeend', `<div id="capa-menu"><button type="button" class="menu-velo" data-accion="cerrar-menu" aria-label="Cerrar el menú" tabindex="-1"></button>
+    el.capas.insertAdjacentHTML('beforeend', `<div id="capa-menu"><button type="button" class="menu-velo" data-accion="cerrar-menu" aria-hidden="true" tabindex="-1"></button>
       <nav class="menu" aria-label="Menú"><ul><li><button type="button" data-accion="ir-reglas">${icono('info', 1.375)}<span>Sobre las reglas</span></button></li>
       <li><button type="button" data-accion="ir-licencias">${icono('licencias', 1.375)}<span>Licencias</span></button></li>${instalar}</ul></nav></div>`);
     $('#btn-menu')?.setAttribute('aria-expanded', 'true');
@@ -569,13 +580,12 @@ function pintarCapas(r, paso) {
     const f = regla.fuente;
     const lineas = f && f.documento ? [f.documento, f.emisor, f.ubicacion, f.fecha].filter(Boolean).map(esc) : [];
     if (f?.enlace && /^https?:\/\//i.test(f.enlace)) lineas.push(`<a href="${esc(f.enlace)}" target="_blank" rel="noopener noreferrer">${esc(f.enlace)}</a>`);
-    el.capas.insertAdjacentHTML('beforeend', `<div id="capa-fuente"><button type="button" class="velo" data-accion="cerrar-fuente" aria-label="Cerrar la fuente" tabindex="-1"></button>
+    el.capas.insertAdjacentHTML('beforeend', `<div id="capa-fuente"><button type="button" class="velo" data-accion="cerrar-fuente" aria-hidden="true" tabindex="-1"></button>
       <section class="hoja" role="dialog" aria-modal="true" aria-labelledby="hoja-t">
         <div class="hoja-cab"><h2 id="hoja-t">Fuente</h2>${btnR({ texto: 'Cerrar', etiqueta: 'Cerrar la fuente', ico: 'cerrar', accion: 'cerrar-fuente', id: 'btn-cerrar-fuente' })}</div>
         <div class="hoja-cuerpo"><p class="h-regla">Regla ${esc(regla.id)} · versión ${esc(regla.version)}</p>
           ${regla.enunciado ? `<div class="bl"><span class="bl-r">Qué dice la regla</span>${esc(regla.enunciado)}</div>` : ''}
-          ${regla.estado === 'VERIFICADA' ? '<div class="bl"><span class="bl-r">Estado</span><b>VERIFICADA</b></div>' : ''}
-          <div class="bl"><span class="bl-r">Fuente oficial</span>${lineas.length ? lineas.map((l) => `<div>${l}</div>`).join('') : `<b>${SIN_FUENTE}</b>`}</div></div></section></div>`);
+          <div class="bl"><span class="bl-r">Fuente</span>${lineas.length ? lineas.map((l) => `<div>${l}</div>`).join('') : `<b>${SIN_FUENTE}</b>`}</div></div></section></div>`);
     $('#resultado').inert = true;
     $('#btn-cerrar-fuente').focus();
   }
@@ -615,7 +625,7 @@ document.addEventListener('click', (e) => {
     case 'sin-nombre': sinNombre(); break;
     case 'preguntame': enviarBusqueda(); break;
     case 'borrar': estado.consulta = ''; $('#q').value = ''; pintarZona(); $('#q').focus(); break;
-    case 'reintentar': cargar(); break;
+    case 'reintentar': estado.reintento = true; cargar(); break;
     case 'compost': {
       const abierto = b.getAttribute('aria-expanded') === 'true';
       b.setAttribute('aria-expanded', String(!abierto));
@@ -639,6 +649,18 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') {
+    const caja = $('#capa-fuente .hoja') ?? $('#capa-menu .menu');
+    if (caja) {
+      const f = $$('a[href], button:not([tabindex="-1"]), input, [tabindex="0"]', caja).filter((n) => n.getClientRects().length);
+      if (!f.length) return;
+      const primero = f[0], ultimo = f[f.length - 1];
+      if (!caja.contains(document.activeElement)) { e.preventDefault(); primero.focus(); }
+      else if (e.shiftKey && document.activeElement === primero) { e.preventDefault(); ultimo.focus(); }
+      else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primero.focus(); }
+    }
+    return;
+  }
   if (e.key !== 'Escape') return;
   const r = parsear();
   if (r.flags.has('fuente')) quitarBandera('fuente');
@@ -653,11 +675,22 @@ window.addEventListener('popstate', () => {
 
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); estado.instalar = e; });
 
+/** "Sigue más abajo ↓" cuando el resultado no entra entero. */
+function pistaResultado() {
+  const cuerpo = $('#resultado .res-cuerpo'), pista = $('#resultado .sigue');
+  if (!cuerpo || !pista || cuerpo.dataset.pista) return;
+  cuerpo.dataset.pista = '1';
+  const actualizar = () => { pista.hidden = cuerpo.scrollHeight - cuerpo.scrollTop - cuerpo.clientHeight < 6; };
+  cuerpo.addEventListener('scroll', actualizar, { passive: true });
+  requestAnimationFrame(actualizar);
+  setTimeout(actualizar, 500);
+}
+
 // Teclado y tamaño de letra
 function ajustarVisor() {
   const vv = window.visualViewport;
   const letra = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  document.body.classList.toggle('letra-grande', letra >= 24);
+  document.body.classList.toggle('letra-grande', letra >= 22);
   if (!vv) return;
   el.app.style.setProperty('--alto', `${Math.round(vv.height)}px`);
   el.app.style.transform = vv.offsetTop > 0 ? `translateY(${vv.offsetTop}px)` : '';
@@ -695,6 +728,8 @@ async function cargar() {
   estado.claveVista = null;
   render();
   evitarFoco = false;
+  if (estado.carga === 'error' && estado.reintento) $('[data-accion="reintentar"]')?.focus();
+  estado.reintento = false;
 }
 
 // ---------------------------------------------------------------- arranque

@@ -1,5 +1,5 @@
 // Dibujos propios en SVG: tachos, octógono, íconos y la jarra del compostaje.
-// Todo viene de los dibujos de la app; los tamaños se dan por CSS (en rem).
+// Los tamaños se dan por CSS (en rem).
 
 const NEGRO = '#17191A';
 
