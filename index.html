@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es-UY">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Clasificá Paysandú</title>
+<meta name="description" content="Ayuda para clasificar los residuos del hogar en Paysandú. Intendencia de Paysandú · UGACC.">
+<meta name="theme-color" content="#F3F2EE">
+<meta name="color-scheme" content="light">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Clasificá">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="iconos/icono.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="iconos/apple-touch-icon.png">
+<link rel="preload" href="fuentes/B612-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fuentes/Overpass-ExtraBold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/estilos.css">
+<link rel="modulepreload" href="js/app.js">
+<link rel="modulepreload" href="js/dominio.js">
+<link rel="modulepreload" href="js/dibujos.js">
+<link rel="modulepreload" href="js/objetos.js">
+<script>window.__paquete = fetch('datos/paquete.json').catch(function () { return { ok: false, status: 0 }; });</script>
+</head>
+<body>
+<div id="app" data-modo="inicio">
+  <div id="marco">
+    <header id="cabecera"><p id="nombre-app">Clasificá Paysandú</p></header>
+    <main id="vista" tabindex="-1"></main>
+  </div>
+  <footer id="base"></footer>
+  <div id="capas"></div>
+</div>
+<div id="anuncio" class="solo-lectores" role="status" aria-live="polite" aria-atomic="true"></div>
+<noscript><p style="padding:1rem;font-family:sans-serif">Para usar Clasificá Paysandú hace falta tener JavaScript activado.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
