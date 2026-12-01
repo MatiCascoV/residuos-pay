@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Arma datos/paquete.json a partir del paquete de contenido de la app,
+// Arma datos/paquete.json a partir del paquete de contenido,
 // conservando SOLO los campos que la web usa (lista blanca) y minificado.
 //
-//   node herramientas/paquete-publico.mjs ruta/al/paquete-de-la-app.json [salida]
+//   node herramientas/paquete-publico.mjs ruta/al/paquete.json [salida]
 //
 // Si la web empieza a usar un campo nuevo, hay que agregarlo acá.
 
@@ -13,7 +13,7 @@ import { dirname, resolve } from 'node:path';
 const aqui = dirname(fileURLToPath(import.meta.url));
 const [entrada, salida = resolve(aqui, '../datos/paquete.json')] = process.argv.slice(2);
 if (!entrada) {
-  console.error('Uso: node herramientas/paquete-publico.mjs <paquete-de-la-app.json> [salida]');
+  console.error('Uso: node herramientas/paquete-publico.mjs <paquete.json> [salida]');
   process.exit(1);
 }
 
@@ -50,10 +50,11 @@ const limpio = {
   resultados: lista(o.resultados, (r) => ({
     ...pick(r, ['id', 'tipo', 'regla', 'eco', 'forma_titular', 'bajada', 'en_revision']),
     filas: lista(r.filas, (f) => pick(f, ['rotulo', 'texto', 'pasos', 'pendiente'])),
-    ...(r.donde_llevarlo ? { donde_llevarlo: pick(r.donde_llevarlo, ['estado', 'ubicacion', 'horario', 'como_entregar', 'mientras_tanto']) } : {}),
+    // solo se publica si la información de dónde llevarlo está pendiente, no el estado de revisión
+    ...(r.donde_llevarlo ? { donde_llevarlo: { pendiente: r.donde_llevarlo.estado === 'PENDIENTE', ...pick(r.donde_llevarlo, ['ubicacion', 'horario', 'como_entregar', 'mientras_tanto']) } } : {}),
   })),
   reglas: lista(o.reglas, (r) => ({
-    ...pick(r, ['id', 'version', 'estado', 'enunciado']),
+    ...pick(r, ['id', 'version', 'enunciado']),
     ...(r.fuente ? { fuente: pick(r.fuente, ['documento', 'emisor', 'ubicacion', 'fecha', 'enlace']) } : {}),
   })),
 };
