@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="es-UY">
 <head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Clasificá Paysandú</title>
@@ -20,7 +21,7 @@
 <link rel="modulepreload" href="js/dominio.js">
 <link rel="modulepreload" href="js/dibujos.js">
 <link rel="modulepreload" href="js/objetos.js">
-<script>window.__paquete = fetch('datos/paquete.json').catch(function () { return { ok: false, status: 0 }; });</script>
+<script src="js/arranque.js"></script>
 </head>
 <body>
 <div id="app" data-modo="inicio">
