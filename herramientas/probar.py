@@ -1,7 +1,7 @@
 """Pruebas de la web en un navegador de verdad (Chromium con Playwright).
 
     pip install playwright && python -m playwright install chromium
-    python herramientas/probar.py [--capturas carpeta] [--puerto 8765]
+    python herramientas/probar.py [--capturas carpeta] [--puerto N]
 
 Levanta un servidor local que comprime como GitHub Pages (gzip), abre la web a
 360x640 como un celular y verifica lo importante. Sale con código 1 si algo
@@ -615,10 +615,89 @@ def prueba_correcciones(b, url, capturas):
         ctx.close()
 
 
+JS_TARJETAS = """() => {
+  const filas = {};
+  for (const c of document.querySelectorAll('.tipo')) {
+    const t = Math.round(c.getBoundingClientRect().top / 6);
+    filas[t] = (filas[t] ?? 0) + 1;
+  }
+  const solas = [];
+  for (const e of document.querySelectorAll('.tipo-t, .tipo-b, .tipo-v > span')) {
+    const n = e.firstChild;
+    if (!n || n.nodeType !== 3) continue;
+    const lineas = new Map(); let palabras = 0, m;
+    const re = /[^\\s]+/g;
+    while ((m = re.exec(n.textContent))) {
+      palabras++;
+      const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+      const top = Math.round(r.getBoundingClientRect().top / 4);
+      lineas.set(top, (lineas.get(top) ?? 0) + 1);
+    }
+    const v = [...lineas.entries()].sort((a, b) => a[0] - b[0]);
+    // un título de dos palabras que no entra en una línea se parte en dos de una palabra: no tiene arreglo
+    if (v.length > 1 && v[v.length - 1][1] === 1 && palabras > 2) solas.push(n.textContent.trim());
+  }
+  const lab = document.querySelector('.etiqueta-seccion').getBoundingClientRect();
+  return { filas: Object.values(filas), solas, lab: lab.bottom, alto: innerHeight, ancho: document.documentElement.scrollWidth <= innerWidth };
+}"""
+
+
+def paquete_con_tipos(n):
+    d = json.loads((RAIZ / "datos" / "paquete.json").read_text(encoding="utf8"))
+    base = list(d["tipos"])
+    tipos = list(base)
+    while len(tipos) < n:
+        c = dict(base[len(tipos) % len(base)])
+        c["id"] = f"extra{len(tipos)}"
+        tipos.append(c)
+    d["tipos"] = tipos[:n]
+    return json.dumps(d, ensure_ascii=False)
+
+
+def prueba_tarjetas(b, url, capturas):
+    print("\n[7] Tarjetas 'Explorá por tipo': filas parejas y sin palabras sueltas")
+    anchos = [(320, 568), (360, 640), (390, 844), (430, 932), (768, 1024), (1280, 800)]
+    malas = []
+    n_conf = 0
+    for cuantos in (4, 3, 5):
+        cuerpo = paquete_con_tipos(cuantos)
+        for ancho, alto in anchos:
+            for pct in (100, 150, 200):
+                ctx, pg = abrir(b, service_workers="block", viewport={"width": ancho, "height": alto},
+                                is_mobile=ancho < 700, has_touch=ancho < 700)
+                ctx.route("**/datos/paquete.json", lambda r, _q, c=cuerpo: r.fulfill(status=200, content_type="application/json", body=c))
+                if pct != 100:
+                    ctx.add_init_script(INIT_200.replace("'200%'", f"'{pct}%'"))
+                pg.goto(url + "/index.html")
+                pg.wait_for_selector(".tipo")
+                pg.wait_for_timeout(900)
+                r = pg.evaluate(JS_TARJETAS)
+                n_conf += 1
+                f = r["filas"]
+                problema = []
+                if len(set(f)) != 1 or f[0] > 2:
+                    problema.append(f"filas {f}")
+                if cuantos % 2 and f[0] != 1:
+                    problema.append("impar sin 1 columna")
+                if cuantos == 4 and ancho >= 360 and pct == 100 and f[0] != 2:
+                    problema.append("no es 2x2")
+                if r["solas"]:
+                    problema.append(f"palabra sola: {r['solas'][:2]}")
+                if not r["ancho"]:
+                    problema.append("scroll horizontal")
+                if problema:
+                    malas.append(f"{cuantos} tipos {ancho}px {pct}%: " + "; ".join(problema))
+                if ancho == 360 and pct == 200 and cuantos == 4:
+                    check("360x640 con letra al 200 %: 'Explorá por tipo' queda a la vista", r["lab"] <= r["alto"], f"{r['lab']:.0f} de {r['alto']}")
+                ctx.close()
+    check(f"tarjetas: filas parejas (nunca 1 sola entre varias), sin palabras sueltas ni scroll horizontal en {n_conf} combinaciones "
+          "(320 a 1280 px, letra 100/150/200 %, 3, 4 y 5 tipos)", not malas, " | ".join(malas[:4]))
+
+
 def correr(url, capturas):
     with sync_playwright() as p:
         b = p.chromium.launch()
-        for prueba in (prueba_carga_y_peso, prueba_asistente, prueba_teclado_y_formato, prueba_offline, prueba_actualizacion, prueba_correcciones):
+        for prueba in (prueba_carga_y_peso, prueba_asistente, prueba_teclado_y_formato, prueba_offline, prueba_actualizacion, prueba_correcciones, prueba_tarjetas):
             try:
                 prueba(b, url, capturas)
             except Exception as e:  # una prueba que se rompe no tapa a las demás
@@ -635,13 +714,13 @@ def correr(url, capturas):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--puerto", type=int, default=8765)
+    ap.add_argument("--puerto", type=int, default=0, help="0 = uno libre")
     ap.add_argument("--capturas", default="")
     a = ap.parse_args()
     if a.capturas:
         Path(a.capturas).mkdir(parents=True, exist_ok=True)
     srv = levantar(a.puerto)
     try:
-        sys.exit(correr(f"http://127.0.0.1:{a.puerto}", a.capturas))
+        sys.exit(correr(f"http://127.0.0.1:{srv.server_address[1]}", a.capturas))
     finally:
         srv.shutdown()
