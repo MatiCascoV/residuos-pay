@@ -1,0 +1,518 @@
+"""Pruebas de la web en un navegador de verdad (Chromium con Playwright).
+
+    pip install playwright && python -m playwright install chromium
+    python herramientas/probar.py [--capturas carpeta] [--puerto 8765]
+
+Levanta un servidor local que comprime como GitHub Pages (gzip), abre la web a
+360x640 como un celular y verifica lo importante. Sale con código 1 si algo
+falla. Las respuestas esperadas del asistente se calculan con js/dominio.js
+(la misma lógica que usa la web) vía Node.
+"""
+import argparse
+import functools
+import gzip
+import http.server
+import json
+import mimetypes
+import re
+import subprocess
+import sys
+import threading
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+RAIZ = Path(__file__).resolve().parent.parent
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("font/woff2", ".woff2")
+mimetypes.add_type("text/javascript", ".js")
+COMPRIMIBLES = ("text/", "application/json", "application/manifest+json", "text/javascript", "image/svg+xml")
+
+# ---------------------------------------------------------------- servidor
+
+
+class Manejador(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def do_GET(self):
+        p = Path(self.translate_path(self.path.split("?")[0]))
+        if p.is_dir():
+            p = p / "index.html"
+        if not p.is_file():
+            self.send_error(404)
+            return
+        tipo = mimetypes.guess_type(str(p))[0] or "application/octet-stream"
+        cuerpo = p.read_bytes()
+        cabeceras = {"Content-Type": tipo + ("; charset=utf-8" if tipo.startswith("text/") or "json" in tipo else "")}
+        if "gzip" in self.headers.get("Accept-Encoding", "") and tipo.startswith(COMPRIMIBLES):
+            cuerpo = gzip.compress(cuerpo, 6)
+            cabeceras["Content-Encoding"] = "gzip"
+        self.send_response(200)
+        for k, v in cabeceras.items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(cuerpo)))
+        self.end_headers()
+        self.wfile.write(cuerpo)
+
+
+def levantar(puerto):
+    class Servidor(http.server.ThreadingHTTPServer):
+        allow_reuse_address = True
+
+    srv = Servidor(("127.0.0.1", puerto), functools.partial(Manejador, directory=str(RAIZ)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+# ------------------------------------------------------------------- Node
+
+CABECERA_NODE = """
+import { readFileSync } from 'node:fs';
+import { Paquete, siguiente, Buscador } from './js/dominio.js';
+const p = new Paquete(JSON.parse(readFileSync('datos/paquete.json', 'utf8')));
+"""
+
+
+def node(codigo):
+    r = subprocess.run(["node", "--input-type=module", "-e", CABECERA_NODE + codigo],
+                       capture_output=True, text=True, cwd=RAIZ, encoding="utf8")
+    if r.returncode:
+        raise RuntimeError(r.stderr)
+    return json.loads(r.stdout)
+
+
+def esperado(residuo, respuestas):
+    return node(f"""
+const x = siguiente(p, {json.dumps(residuo)}, {json.dumps(respuestas)});
+console.log(JSON.stringify({{ tipo: x.tipo, tacho: x.tipoResultado, titular: x.titular, bajada: x.bajada,
+  revision: !!(x.resultado && x.resultado.en_revision) }}));""")
+
+
+def primeras(residuo):
+    """Camino que sigue la prueba: siempre la primera opción que no es 'No sé'."""
+    return node(f"""
+const r = [];
+for (;;) {{ const x = siguiente(p, {json.dumps(residuo)}, r); if (x.tipo === 'resultado') break;
+  r.push(x.pregunta.opciones.find((o) => !o.no_se).id); }}
+console.log(JSON.stringify(r));""")
+
+
+def buscar_node(q):
+    return node(f"""
+console.log(JSON.stringify(new Buscador(p).buscar({json.dumps(q)}).map((c) => [c.residuo.id, c.residuo.nombre])));""")
+
+
+# ------------------------------------------------------------------ pruebas
+
+resultados = []
+
+
+def check(nombre, ok, detalle=""):
+    resultados.append((nombre, bool(ok), detalle))
+    print(("  OK     " if ok else "  FALLA  ") + nombre + (f"  [{detalle}]" if detalle else ""))
+
+
+def luminancia(h):
+    h = h.lstrip("#")
+    c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    c = [x / 12.92 if x <= .03928 else ((x + .055) / 1.055) ** 2.4 for x in c]
+    return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+
+
+def contraste(a, b):
+    la, lb = sorted((luminancia(a), luminancia(b)), reverse=True)
+    return (la + .05) / (lb + .05)
+
+
+MOVIL = dict(viewport={"width": 360, "height": 640}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="es-UY")
+
+
+def abrir(b, **kw):
+    cfg = dict(MOVIL)
+    cfg.update(kw)
+    ctx = b.new_context(**cfg)
+    pg = ctx.new_page()
+    errores = []
+    pg.on("console", lambda m: errores.append(f"{m.type}: {m.text}") if m.type in ("error", "warning") else None)
+    pg.on("pageerror", lambda e: errores.append(f"pageerror: {e}"))
+    pg.on("requestfailed", lambda r: errores.append(f"requestfailed: {r.url} {r.failure}"))
+    pg.on("response", lambda r: errores.append(f"HTTP {r.status}: {r.url}") if r.status >= 400 else None)
+    pg.errores = errores
+    return ctx, pg
+
+
+def hash_(pg):
+    return pg.evaluate("location.hash")
+
+
+def esperar_lista(pg):
+    pg.wait_for_selector(".tipo, #resultado, .pregunta, .ficha, .pagina", timeout=8000)
+    pg.wait_for_timeout(450)
+
+
+JS_DESBORDE = """() => {
+  const vw = document.documentElement.clientWidth, malos = [];
+  for (const n of document.querySelectorAll('body *')) {
+    if (n.closest('.solo-lectores, svg')) continue;
+    const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const r = n.getBoundingClientRect(); if (!r.width || !r.height) continue;
+    if (r.right > vw + 1.5 || r.left < -1.5) malos.push((n.className || n.tagName) + ' ' + Math.round(r.left) + '..' + Math.round(r.right));
+  }
+  const sc = ['html', 'body', '#vista', '.res-cuerpo', '#app'].map(s => document.querySelector(s)).filter(Boolean)
+    .filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.id || e.tagName);
+  return { malos: malos.slice(0, 4), sc };
+}"""
+
+JS_TACTILES = """() => [...document.querySelectorAll('a[href], button, input')]
+  .filter(n => !n.closest('[inert]') && getComputedStyle(n).display !== 'none' && n.getClientRects().length
+    && !n.closest('.pagina p') && !n.classList.contains('velo') && !n.classList.contains('menu-velo'))
+  .map(n => { const b = n.getBoundingClientRect();
+    return [(n.textContent || n.getAttribute('aria-label') || n.id).trim().slice(0, 24), Math.round(b.width), Math.round(b.height)]; })
+  .filter(([, w, h]) => w < 47.5 || h < 47.5)"""
+
+VISTAS = ["#/", "#/tipo/organicos", "#/tipo/reciclables", "#/tipo/especiales", "#/r/botella-plastico",
+          "#/r/botella-plastico/no", "#/r/botella-plastico/no,si", "#/r/botella-plastico/no,no",
+          "#/r/botella-plastico/si", "#/r/botella-plastico/no-se", "#/r/botella-plastico/no,si?fuente",
+          "#/reglas", "#/licencias", "#/?menu", "#/r/no-esta-en-la-lista?sn"]
+
+
+def prueba_carga_y_peso(b, url, capturas):
+    print("\n[1] Carga, consola y peso")
+    ctx, pg = abrir(b, service_workers="block")
+    cdp = ctx.new_cdp_session(pg)
+    cdp.send("Network.enable")
+    cdp.send("Network.setCacheDisabled", {"cacheDisabled": True})
+    tam, urls = {}, {}
+    cdp.on("Network.requestWillBeSent", lambda e: urls.__setitem__(e["requestId"], e["request"]["url"]))
+    cdp.on("Network.loadingFinished", lambda e: tam.__setitem__(e["requestId"], e["encodedDataLength"]))
+    pg.goto(url + "/index.html")
+    esperar_lista(pg)
+    pg.wait_for_timeout(600)
+    errs = [e for e in pg.errores if "Service Worker registration blocked" not in e]
+    check("carga sin errores de consola ni pedidos fallidos", not errs, "; ".join(errs[:3]))
+    primera = {u.replace(url, ""): tam.get(r, 0) for r, u in urls.items() if u.startswith(url)}
+    sin_datos = sum(v for k, v in primera.items() if "/datos/" not in k)
+    solo_datos = sum(v for k, v in primera.items() if "/datos/" in k)
+    print("       primera carga:", ", ".join(f"{k or '/'} {v / 1024:.1f}K" for k, v in sorted(primera.items())))
+    check("primera carga < 150 KB sin el paquete (gzip)", sin_datos < 150 * 1024,
+          f"{sin_datos / 1024:.1f} KB; el paquete suma {solo_datos / 1024:.1f} KB")
+    externos = [u for u in urls.values() if not u.startswith(url) and not u.startswith("data:")]
+    check("sin pedidos a otros dominios", not externos, ", ".join(externos[:3]))
+    check("sin cookies ni almacenamiento",
+          pg.evaluate("document.cookie === '' && localStorage.length === 0 && sessionStorage.length === 0"))
+    lang = pg.evaluate("document.documentElement.lang")
+    check("lang es-UY", lang == "es-UY", lang)
+    ctx.close()
+
+    sw = (RAIZ / "sw.js").read_text(encoding="utf8")
+    lista = re.findall(r"^\s+'([^']+)',\s*$", sw.split("const PRECACHE = [")[1].split("];")[0], re.M)
+    lista = [("" if x == "./" else x) for x in lista] + ["datos/paquete.json"]
+    total = 0
+    for u in lista:
+        rq = urllib.request.Request(f"{url}/{u}", headers={"Accept-Encoding": "gzip"})
+        with urllib.request.urlopen(rq) as r:
+            total += len(r.read())
+    check("total precacheado < 300 KB (gzip, con el paquete)", total < 300 * 1024,
+          f"{total / 1024:.1f} KB en {len(lista)} archivos")
+
+
+def prueba_asistente(b, url, capturas):
+    print("\n[2] Asistente, botón atrás y búsqueda (360x640)")
+    ctx, pg = abrir(b, service_workers="block")
+    pg.goto(url + "/index.html")
+    esperar_lista(pg)
+    pg.fill("#q", "botella")
+    pg.wait_for_selector(".zona-buscar a.leng")
+    nombres = pg.eval_on_selector_all(".zona-buscar a.leng", "xs => xs.map(x => x.textContent.trim())")
+    check("buscar 'botella' lista resultados", any("Botella de plástico" in n for n in nombres), ", ".join(nombres))
+    pg.click(".zona-buscar a.leng:has-text('Botella de plástico')")
+    pg.wait_for_selector(".pregunta h1")
+    h1 = pg.inner_text(".pregunta h1")
+    foco = pg.evaluate("document.activeElement.tagName + ':' + document.activeElement.textContent.trim()")
+    check("el foco va a la pregunta nueva", foco.startswith("H1") and h1 in foco, foco)
+    pg.click("button[data-op='no']")
+    pg.wait_for_selector(".pregunta h1:has-text('limpia y seca')")
+    check("cada respuesta es una entrada del historial", hash_(pg) == "#/r/botella-plastico/no", hash_(pg))
+    pg.click("button[data-op='si']")
+    pg.wait_for_selector("#resultado")
+    pg.wait_for_timeout(700)
+    ex = esperado("botella-plastico", ["no", "si"])
+    txt = pg.inner_text("#resultado h1").replace("\n", " ")
+    check("resultado igual al de la lógica de la app (botella limpia y seca)",
+          ex["tacho"] == "verde" and "verde" in txt and ex["titular"].split(" va")[0] in txt, f"{txt!r} vs {ex['titular']!r}")
+    check("sin aviso 'en revisión' donde el paquete no lo marca", not ex["revision"] and pg.locator(".aviso-revision").count() == 0)
+    if capturas:
+        pg.screenshot(path=f"{capturas}/resultado-verde.png")
+    pg.go_back()
+    pg.wait_for_selector(".pregunta h1:has-text('limpia y seca')")
+    check("atrás desde el resultado vuelve a la última pregunta", hash_(pg) == "#/r/botella-plastico/no", hash_(pg))
+    pg.go_back()
+    pg.wait_for_selector(".pregunta h1:has-text('químico')")
+    check("atrás vuelve un paso más", hash_(pg) == "#/r/botella-plastico", hash_(pg))
+    pg.go_back()
+    pg.wait_for_selector("#q")
+    check("atrás vuelve a la búsqueda sin salir de la web",
+          hash_(pg) in ("", "#/") and pg.locator("#q").input_value() == "botella", hash_(pg))
+
+    pg.fill("#q", "cepillo de dientes")
+    pg.wait_for_selector(".zona-buscar a.leng")
+    esp = buscar_node("cepillo de dientes")
+    vis = pg.eval_on_selector_all(".zona-buscar a.leng .leng-texto", "xs => xs.map(x => x.textContent.trim())")
+    check("'cepillo de dientes' encuentra lo mismo que la lógica de la app",
+          vis == [n for _, n in esp] and len(vis) >= 1, f"{vis} vs {[n for _, n in esp]}")
+    rid = esp[0][0]
+    pg.click(".zona-buscar a.leng")
+    pasos = primeras(rid)
+    for _ in pasos:
+        pg.wait_for_selector(".pregunta button[data-op]:not(.nosabe)")
+        pg.click(".pregunta button[data-op]:not(.nosabe)")
+        pg.wait_for_timeout(250)
+    pg.wait_for_selector("#resultado")
+    pg.wait_for_timeout(600)
+    ex = esperado(rid, pasos)
+    txt = pg.inner_text("#resultado h1").replace("\n", " ")
+    check("cepillo de dientes: el tacho de la web es el de la lógica de la app",
+          ex["tacho"] in txt and ex["titular"].split(" va")[0] in txt, f"web: {txt!r} | app: {ex['titular']!r}")
+    check("aviso 'en revisión' aparece solo donde el paquete lo marca",
+          (pg.locator(".aviso-revision").count() == 1) == ex["revision"], f"revision={ex['revision']}")
+    if capturas:
+        pg.screenshot(path=f"{capturas}/resultado-cepillo.png")
+    pg.click("#resultado .leng")
+    pg.wait_for_selector(".tipo")
+    i = pg.evaluate("history.state && history.state.i")
+    check("'Otro residuo' vuelve al inicio y deshace el recorrido", hash_(pg) in ("", "#/") and i == 0,
+          f"{hash_(pg)} i={i}")
+
+    pg.click(".tipo.t-organicos")
+    pg.wait_for_selector(".ficha")
+    check("la ficha tiene su propia entrada (#/tipo/…)", hash_(pg) == "#/tipo/organicos")
+    pg.click("[data-accion='compost']")
+    check("compostaje se despliega", pg.locator("#compost-mas").is_visible())
+    if capturas:
+        pg.screenshot(path=f"{capturas}/ficha-organicos.png", full_page=False)
+    pg.go_back()
+    pg.wait_for_selector(".tipo")
+    check("atrás desde la ficha vuelve al inicio", hash_(pg) in ("", "#/"))
+    pg.click("#btn-menu")
+    pg.wait_for_selector(".menu")
+    check("el menú es una entrada del historial", "menu" in hash_(pg))
+    pg.go_back()
+    pg.wait_for_selector(".menu", state="detached")
+    check("atrás cierra el menú sin salir", hash_(pg) in ("", "#/"))
+
+    pg.goto(url + "/index.html#/r/botella-plastico/no,si")
+    pg.reload()
+    pg.wait_for_selector("#resultado")
+    pg.click("#btn-fuente")
+    pg.wait_for_selector("[role=dialog]")
+    check("el panel Fuente muestra 'Intendencia de Paysandú · UGACC'",
+          "Intendencia de Paysandú · UGACC" in pg.inner_text("[role=dialog]"))
+    pg.go_back()
+    pg.wait_for_selector("[role=dialog]", state="detached")
+    check("atrás cierra el panel Fuente y queda el resultado", pg.locator("#resultado").count() == 1)
+
+    pg.goto(url + "/index.html#/tipo/especiales")
+    pg.reload()
+    pg.wait_for_selector(".ficha h1")
+    check("enlace directo a una ficha", pg.inner_text(".ficha h1").strip() == "Especiales")
+    pg.goto(url + "/index.html#/")
+    pg.reload()
+    pg.wait_for_selector("#q")
+    pg.fill("#q", "zzzzzz")
+    pg.wait_for_selector("[data-accion='preguntame']")
+    pg.press("#q", "Enter")
+    pg.wait_for_selector(".pregunta h1")
+    check("sin coincidencias + Enter arranca el camino 'no está en la lista'", "no-esta-en-la-lista" in hash_(pg), hash_(pg))
+    ctx.close()
+
+
+def prueba_teclado_y_formato(b, url, capturas):
+    print("\n[3] Teclado, tamaño de letra, movimiento, contraste y táctiles")
+    ctx, pg = abrir(b, service_workers="block")
+    pg.goto(url + "/index.html")
+    esperar_lista(pg)
+    info = pg.evaluate("""() => { const i = document.querySelector('#q'); const s = getComputedStyle(i);
+      return { fs: parseFloat(s.fontSize), mode: i.getAttribute('inputmode'), eh: i.getAttribute('enterkeyhint'),
+               meta: document.querySelector('meta[name=viewport]').content }; }""")
+    check("buscador: input >= 16 px, inputmode=search, enterkeyhint=search",
+          info["fs"] >= 16 and info["mode"] == "search" and info["eh"] == "search", str(info))
+    check("viewport con interactive-widget=resizes-content", "interactive-widget=resizes-content" in info["meta"])
+    pg.set_viewport_size({"width": 360, "height": 300})  # como con el teclado abierto
+    pg.focus("#q")
+    pg.wait_for_timeout(700)
+    r = pg.evaluate("(() => { const b = document.querySelector('#q').getBoundingClientRect(); return [b.top, b.bottom, innerHeight]; })()")
+    check("con el teclado abierto el buscador queda a la vista", 0 <= r[0] and r[1] <= r[2], str(r))
+    ctx.close()
+
+    ctx, pg = abrir(b, service_workers="block", reduced_motion="reduce")
+    pg.goto(url + "/index.html#/r/botella-plastico")
+    pg.reload()
+    esperar_lista(pg)
+    dur = pg.evaluate("getComputedStyle(document.querySelector('.pregunta')).animationDuration")
+    check("prefers-reduced-motion apaga las animaciones", float(dur.rstrip("ms").rstrip("s") or 0) < 0.01, dur)
+    ctx.close()
+
+    pares = {
+        "texto/papel": ("#17191A", "#F3F2EE"), "tinta2/papel": ("#4B4E50", "#F3F2EE"), "tinta2/etiqueta": ("#4B4E50", "#FFFFFF"),
+        "tinta/lengüeta": ("#17191A", "#DEDDD6"), "tinta2/lengüeta": ("#4B4E50", "#DEDDD6"),
+        "blanco/verde": ("#FFFFFF", "#1C6A39"), "verde2/verde": ("#D9E8DE", "#1C6A39"), "verde/blanco": ("#1C6A39", "#FFFFFF"),
+        "blanco/negro": ("#FFFFFF", "#17191A"), "negro2/negro": ("#C9CBCC", "#17191A"),
+        "orgánicos título/fondo": ("#17191A", "#C99464"), "orgánicos bajada/fondo": ("#2E1B0C", "#C99464"),
+        "especiales blanco/fondo": ("#FFFFFF", "#6A38A6"), "especiales bajada/fondo": ("#EADFF5", "#6A38A6"),
+        "humus texto": ("#F7EEDD", "#3A2A1D"), "humus tierra clara": ("#E0B07F", "#3A2A1D"), "humus secundario": ("#D9C9AE", "#3A2A1D"),
+    }
+    malos = {k: round(contraste(*v), 2) for k, v in pares.items() if contraste(*v) < 4.5}
+    check("contraste >= 4,5:1 en los pares de colores de texto", not malos,
+          str(malos) if malos else f"mínimo {min(contraste(*v) for v in pares.values()):.1f}:1")
+
+    for etiqueta, kw, css in [
+        ("letra al 200 % (360x640)", dict(), "200"),
+        ("zoom 200 % (viewport 180x320)", dict(viewport={"width": 180, "height": 320}), ""),
+        ("320 px de ancho", dict(viewport={"width": 320, "height": 568}), ""),
+        ("430 px de ancho", dict(viewport={"width": 430, "height": 900}), ""),
+        ("escritorio 1280x800", dict(viewport={"width": 1280, "height": 800}, is_mobile=False, has_touch=False), ""),
+    ]:
+        ctx, pg = abrir(b, service_workers="block", **kw)
+        if css:
+            # el estilo entra antes de que cargue la página, como un tamaño de letra del sistema
+            ctx.add_init_script("""(() => {
+              const poner = () => document.documentElement.style.setProperty('font-size', '200%', 'important');
+              if (document.documentElement) poner();
+              else new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); poner(); } }).observe(document, { childList: true });
+            })()""")
+        malas = []
+        for h in VISTAS:
+            pg.goto(url + "/index.html" + h)
+            pg.reload()
+            esperar_lista(pg)
+            pg.wait_for_timeout(450)
+            d = pg.evaluate(JS_DESBORDE)
+            if d["malos"] or d["sc"]:
+                malas.append(f"{h}: {d['malos']} {d['sc']}")
+            if capturas and "200 %" in etiqueta and h in ("#/", "#/r/botella-plastico/no,si", "#/tipo/organicos", "#/r/botella-plastico"):
+                nombre = h.replace("/", "_").replace("#", "").replace(",", "-").replace("?", "_") or "inicio"
+                pg.screenshot(path=f"{capturas}/{'zoom' if 'zoom' in etiqueta else 'letra200'}-{nombre}.png")
+        check(f"{etiqueta}: sin scroll horizontal ni nada fuera de pantalla en {len(VISTAS)} vistas", not malas, " | ".join(malas[:3]))
+        ctx.close()
+
+    ctx, pg = abrir(b, service_workers="block")
+    chicos = []
+    for h in ["#/", "#/tipo/organicos", "#/r/botella-plastico", "#/r/botella-plastico/no,si", "#/r/botella-plastico/si",
+              "#/?menu", "#/r/botella-plastico/no,si?fuente", "#/reglas"]:
+        pg.goto(url + "/index.html" + h)
+        pg.reload()
+        esperar_lista(pg)
+        pg.wait_for_timeout(500)
+        chicos += [f"{h} {x}" for x in pg.evaluate(JS_TACTILES)]
+    check("táctiles >= 48 px", not chicos, "; ".join(map(str, chicos[:4])))
+    ctx.close()
+
+
+def prueba_offline(b, url, capturas):
+    print("\n[4] Sin conexión (service worker)")
+    ctx, pg = abrir(b)
+    pg.goto(url + "/index.html")
+    esperar_lista(pg)
+    pg.evaluate("navigator.serviceWorker.ready.then(() => 1)")
+    pg.wait_for_timeout(1500)
+    pg.reload()
+    esperar_lista(pg)
+    controlado = pg.evaluate("!!navigator.serviceWorker.controller")
+    cajas = pg.evaluate("caches.keys()")
+    check("service worker activo y controlando la página", controlado, str(cajas))
+    ctx.set_offline(True)
+    pg.reload()
+    esperar_lista(pg)
+    check("sin conexión: abre y muestra los 4 tipos", pg.locator(".tipo").count() == 4)
+    pg.click(".tipo.t-reciclables")
+    pg.wait_for_selector(".ficha")
+    pg.go_back()
+    pg.fill("#q", "pilas")
+    pg.wait_for_selector(".zona-buscar a.leng")
+    pg.click(".zona-buscar a.leng")
+    pg.wait_for_selector(".pregunta, #resultado")
+    check("sin conexión: la búsqueda y el asistente funcionan", True)
+    pg.goto(url + "/index.html#/r/botella-plastico/no,si")
+    pg.reload()
+    pg.wait_for_selector("#resultado")
+    check("sin conexión: un resultado compartido abre", "verde" in pg.inner_text("#resultado h1"))
+    errs = [e for e in pg.errores if "datos" in e]
+    check("sin conexión: el paquete sale del caché", not errs, "; ".join(errs[:2]))
+    ctx.set_offline(False)
+    ctx.close()
+
+
+def prueba_actualizacion(b, url, capturas):
+    print("\n[5] Actualización del contenido (stale-while-revalidate)")
+    import shutil
+    import tempfile
+    tmp = Path(tempfile.mkdtemp(prefix="clasifica-"))
+    for n in ("index.html", "manifest.webmanifest", "sw.js", "css", "js", "datos", "fuentes", "iconos"):
+        o = RAIZ / n
+        shutil.copytree(o, tmp / n) if o.is_dir() else shutil.copy(o, tmp / n)
+    class Servidor(http.server.ThreadingHTTPServer):
+        allow_reuse_address = True
+    srv = Servidor(("127.0.0.1", 0), functools.partial(Manejador, directory=str(tmp)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    u = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        ctx, pg = abrir(b)
+        pg.goto(u + "/index.html#/reglas")
+        pg.wait_for_selector(".pagina")
+        v0 = pg.inner_text(".pagina .caja")
+        pg.wait_for_timeout(1500)
+        pg.reload()
+        pg.wait_for_selector(".pagina")
+        j = tmp / "datos" / "paquete.json"
+        d = json.loads(j.read_text(encoding="utf8"))
+        d["paquete"]["version"] = "9.9.9"
+        j.write_text(json.dumps(d, ensure_ascii=False), encoding="utf8")
+        pg.reload()  # responde con lo guardado y baja la nueva en segundo plano
+        pg.wait_for_selector(".pagina")
+        pg.wait_for_timeout(1200)
+        pg.reload()
+        pg.wait_for_selector(".pagina")
+        v1 = pg.inner_text(".pagina .caja")
+        check("el paquete nuevo llega a la visita siguiente sin tocar el resto", "9.9.9" in v1 and "9.9.9" not in v0, f"{v0!r} -> {v1!r}")
+        ctx.close()
+    finally:
+        srv.shutdown()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def correr(url, capturas):
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        for prueba in (prueba_carga_y_peso, prueba_asistente, prueba_teclado_y_formato, prueba_offline, prueba_actualizacion):
+            try:
+                prueba(b, url, capturas)
+            except Exception as e:  # una prueba que se rompe no tapa a las demás
+                check(f"{prueba.__name__} terminó sin excepciones", False, f"{type(e).__name__}: {str(e)[:300]}")
+        b.close()
+    falla = [r for r in resultados if not r[1]]
+    print(f"\n{len(resultados) - len(falla)} de {len(resultados)} pruebas OK")
+    if falla:
+        print("FALLARON:")
+        for n, _, d in falla:
+            print(f"  - {n}  [{d}]")
+    return 1 if falla else 0
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--puerto", type=int, default=8765)
+    ap.add_argument("--capturas", default="")
+    a = ap.parse_args()
+    if a.capturas:
+        Path(a.capturas).mkdir(parents=True, exist_ok=True)
+    srv = levantar(a.puerto)
+    try:
+        sys.exit(correr(f"http://127.0.0.1:{a.puerto}", a.capturas))
+    finally:
+        srv.shutdown()
