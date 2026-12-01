@@ -1,0 +1,56 @@
+name: Publicar en GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  construir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Validar el paquete de contenido
+        run: node herramientas/validar.mjs
+
+      - name: Probar la lógica del asistente
+        run: node herramientas/pruebas-dominio.mjs
+
+      - name: Armar el sitio (sin herramientas ni README)
+        run: |
+          # la caché del service worker lleva la versión del commit
+          sed -i "s/__VERSION__/${GITHUB_SHA::12}/" sw.js
+          mkdir _sitio
+          cp -r index.html manifest.webmanifest sw.js css js datos fuentes iconos _sitio/
+          # los SVG de partida de los PNG no hacen falta en el sitio
+          rm -f _sitio/iconos/icono-maskable.svg
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _sitio
+
+  desplegar:
+    needs: construir
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.despliegue.outputs.page_url }}
+    steps:
+      - id: despliegue
+        uses: actions/deploy-pages@v4
