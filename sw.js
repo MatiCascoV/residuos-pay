@@ -8,12 +8,14 @@
 const VERSION = '__VERSION__';
 const CACHE_WEB = `clasifica-web-${VERSION}`;
 const CACHE_DATOS = 'clasifica-datos';
+const ALCANCE = new URL(self.registration.scope).pathname;
 
 const PRECACHE = [
   './',
   'index.html',
   'manifest.webmanifest',
   'css/estilos.css',
+  'js/arranque.js',
   'js/app.js',
   'js/dominio.js',
   'js/dibujos.js',
@@ -61,39 +63,41 @@ self.addEventListener('fetch', (evento) => {
   const pedido = evento.request;
   if (pedido.method !== 'GET') return;
   const url = new URL(pedido.url);
-  if (url.origin !== self.location.origin) return;
+  // solo lo que está dentro del alcance de esta web
+  if (url.origin !== self.location.origin || !url.pathname.startsWith(ALCANCE)) return;
+  // la clave del caché no lleva ?query ni #hash
+  const clave = new Request(url.origin + url.pathname);
 
   if (url.pathname.includes('/datos/')) {
-    evento.respondWith(staleWhileRevalidate(pedido, evento));
+    evento.respondWith(staleWhileRevalidate(pedido, clave, evento));
     return;
   }
-  evento.respondWith(cachePrimero(pedido));
+  evento.respondWith(cachePrimero(pedido, clave));
 });
 
-async function cachePrimero(pedido) {
+async function cachePrimero(pedido, clave) {
   const cache = await caches.open(CACHE_WEB);
-  // la URL con ?v=… o #hash cae en el mismo archivo
-  const guardado = await cache.match(pedido, { ignoreSearch: true });
+  const guardado = await cache.match(clave);
   if (guardado) return guardado;
   try {
     const red = await fetch(pedido);
-    if (red.ok) cache.put(pedido, red.clone());
+    if (red.ok && red.type === 'basic') cache.put(clave, red.clone());
     return red;
   } catch (e) {
     // sin conexión y sin copia: si pedían una página, se devuelve la principal
     if (pedido.mode === 'navigate') {
-      const inicio = await cache.match('index.html');
+      const inicio = await cache.match(new Request(new URL('index.html', self.registration.scope).href));
       if (inicio) return inicio;
     }
     throw e;
   }
 }
 
-async function staleWhileRevalidate(pedido, evento) {
+async function staleWhileRevalidate(pedido, clave, evento) {
   const cache = await caches.open(CACHE_DATOS);
-  const guardado = await cache.match(pedido, { ignoreSearch: true });
+  const guardado = await cache.match(clave);
   const actualizar = fetch(pedido).then((red) => {
-    if (red.ok) cache.put(pedido, red.clone());
+    if (red.ok && red.type === 'basic') cache.put(clave, red.clone());
     return red;
   });
   if (guardado) {
