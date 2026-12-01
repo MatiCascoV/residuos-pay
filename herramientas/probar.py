@@ -137,6 +137,7 @@ def abrir(b, **kw):
     cfg = dict(MOVIL)
     cfg.update(kw)
     ctx = b.new_context(**cfg)
+    ctx.add_init_script("window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));")
     pg = ctx.new_page()
     errores = []
     pg.on("console", lambda m: errores.append(f"{m.type}: {m.text}") if m.type in ("error", "warning") else None)
@@ -203,6 +204,8 @@ def prueba_carga_y_peso(b, url, capturas):
     check("primera carga < 150 KB sin el paquete (gzip)", sin_datos < 150 * 1024,
           f"{sin_datos / 1024:.1f} KB; el paquete suma {solo_datos / 1024:.1f} KB")
     externos = [u for u in urls.values() if not u.startswith(url) and not u.startswith("data:")]
+    csp = pg.evaluate("window.__csp")
+    check("sin violaciones de la política de seguridad (CSP)", csp == [] and not any("Content Security Policy" in e for e in pg.errores), str(csp))
     check("sin pedidos a otros dominios", not externos, ", ".join(externos[:3]))
     check("sin cookies ni almacenamiento",
           pg.evaluate("document.cookie === '' && localStorage.length === 0 && sessionStorage.length === 0"))
@@ -244,7 +247,7 @@ def prueba_asistente(b, url, capturas):
     pg.wait_for_timeout(700)
     ex = esperado("botella-plastico", ["no", "si"])
     txt = pg.inner_text("#resultado h1").replace("\n", " ")
-    check("resultado igual al de la lógica de la app (botella limpia y seca)",
+    check("resultado igual al de la lógica del asistente (botella limpia y seca)",
           ex["tacho"] == "verde" and "verde" in txt and ex["titular"].split(" va")[0] in txt, f"{txt!r} vs {ex['titular']!r}")
     check("sin aviso 'en revisión' donde el paquete no lo marca", not ex["revision"] and pg.locator(".aviso-revision").count() == 0)
     if capturas:
@@ -264,7 +267,7 @@ def prueba_asistente(b, url, capturas):
     pg.wait_for_selector(".zona-buscar a.leng")
     esp = buscar_node("cepillo de dientes")
     vis = pg.eval_on_selector_all(".zona-buscar a.leng .leng-texto", "xs => xs.map(x => x.textContent.trim())")
-    check("'cepillo de dientes' encuentra lo mismo que la lógica de la app",
+    check("'cepillo de dientes' encuentra lo mismo que la lógica del asistente",
           vis == [n for _, n in esp] and len(vis) >= 1, f"{vis} vs {[n for _, n in esp]}")
     rid = esp[0][0]
     pg.click(".zona-buscar a.leng")
@@ -277,8 +280,8 @@ def prueba_asistente(b, url, capturas):
     pg.wait_for_timeout(600)
     ex = esperado(rid, pasos)
     txt = pg.inner_text("#resultado h1").replace("\n", " ")
-    check("cepillo de dientes: el tacho de la web es el de la lógica de la app",
-          ex["tacho"] in txt and ex["titular"].split(" va")[0] in txt, f"web: {txt!r} | app: {ex['titular']!r}")
+    check("cepillo de dientes: el tacho de la web es el de la lógica del asistente",
+          ex["tacho"] in txt and ex["titular"].split(" va")[0] in txt, f"web: {txt!r} | esperado: {ex['titular']!r}")
     check("aviso 'en revisión' aparece solo donde el paquete lo marca",
           (pg.locator(".aviso-revision").count() == 1) == ex["revision"], f"revision={ex['revision']}")
     if capturas:
@@ -486,10 +489,136 @@ def prueba_actualizacion(b, url, capturas):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+JS_CORTADAS = """() => {
+  const malas = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const el = n.parentElement;
+    if (!el || el.closest('.solo-lectores, svg, script, style, [hidden]') || getComputedStyle(el).visibility === 'hidden') continue;
+    if (!el.getClientRects().length) continue;
+    const re = /\\S+/g; let m;
+    while ((m = re.exec(n.textContent))) {
+      if (m[0].length < 4) continue;
+      const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+      const tops = new Set([...r.getClientRects()].filter(q => q.width > 0).map(q => Math.round(q.top / 4)));
+      if (tops.size > 1) malas.push(m[0]);
+    }
+  }
+  return malas.slice(0, 5);
+}"""
+
+INIT_200 = """(() => {
+  const poner = () => document.documentElement.style.setProperty('font-size', '200%', 'important');
+  if (document.documentElement) poner();
+  else new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); poner(); } }).observe(document, { childList: true });
+})()"""
+
+RESULTADOS_4 = {"verde": "#/r/botella-plastico/no,si", "negro": "#/r/botella-plastico/no,no",
+                "especial": "#/r/botella-plastico/si", "duda": "#/r/botella-plastico/no-se"}
+
+
+def ir(pg, url, h):
+    pg.goto(url + "/index.html" + h)
+    pg.reload()
+    esperar_lista(pg)
+    pg.wait_for_timeout(900)
+
+
+def prueba_correcciones(b, url, capturas):
+    print("\n[6] Botones sin tapar, palabras enteras, letra grande, foco y búsqueda")
+    # nada queda tapado por la base del resultado
+    for ancho, alto in ((360, 640), (360, 800)):
+        ctx, pg = abrir(b, service_workers="block", viewport={"width": ancho, "height": alto})
+        tapados = []
+        for nombre, h in RESULTADOS_4.items():
+            ir(pg, url, h)
+            r = pg.evaluate("""() => [...document.querySelectorAll('#resultado .res-botones .btn-r, #resultado .res-pie .leng, #resultado .res-tope .btn-r')].map(n => {
+              const b = n.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+              const t = document.elementFromPoint(x, y);
+              return [n.textContent.trim().slice(0, 20), !!t && (t === n || n.contains(t)), y > 0 && y < innerHeight]; })""")
+            tapados += [f"{nombre}/{t}" for t, ok, vis in r if not ok or not vis]
+        check(f"resultado {ancho}x{alto}: los botones (Fuente, Cambiar, Otro residuo, Salir) se pueden tocar en verde, negro, especial y duda",
+              not tapados, ", ".join(tapados))
+        ctx.close()
+    # palabras enteras y letra al 200 %
+    VIS = ["#/", "#/r/botella-plastico", "#/r/botella-plastico/no", "#/r/botella-vidrio", "#/r/no-esta-en-la-lista?sn",
+           "#/r/botella-plastico/no,si", "#/r/botella-plastico/si", "#/r/botella-plastico/no-se", "#/tipo/organicos", "#/reglas"]
+    for etiqueta, kw, init in (("320x568", dict(viewport={"width": 320, "height": 568}), False),
+                               ("360x640", dict(), False),
+                               ("320x568 con letra al 200 %", dict(viewport={"width": 320, "height": 568}), True),
+                               ("360x640 con letra al 200 %", dict(), True)):
+        ctx, pg = abrir(b, service_workers="block", **kw)
+        if init:
+            ctx.add_init_script(INIT_200)
+        cortadas = []
+        for h in VIS:
+            ir(pg, url, h)
+            c = pg.evaluate(JS_CORTADAS)
+            if c:
+                cortadas.append(f"{h}: {c}")
+        check(f"{etiqueta}: cero palabras cortadas en {len(VIS)} vistas", not cortadas, " | ".join(cortadas[:3]))
+        if init:
+            ir(pg, url, "#/")
+            m = pg.evaluate("""() => { const v = document.querySelector('#vista').getBoundingClientRect();
+              return [v.height / innerHeight, document.documentElement.scrollWidth <= innerWidth,
+                      !!document.querySelector('#q') && document.querySelector('#q').getBoundingClientRect().bottom <= innerHeight]; }""")
+            check(f"{etiqueta}: #vista ocupa >= 50 % del alto y se ve el buscador", m[0] >= .5 and m[2], f"{m[0]:.0%} buscador visible={m[2]}")
+            check(f"{etiqueta}: sin scroll horizontal", m[1])
+            if capturas:
+                pg.screenshot(path=f"{capturas}/inicio-{etiqueta.split(' ')[0]}-letra200.png")
+            ir(pg, url, RESULTADOS_4["verde"])
+            ok = pg.evaluate("""() => { const r = document.querySelector('#resultado'); r.scrollTop = r.scrollHeight;
+              const b = document.querySelector('#resultado .res-pie .leng').getBoundingClientRect();
+              return b.bottom <= innerHeight + 1 && b.top >= 0; }""")
+            check(f"{etiqueta}: en el resultado se llega a 'Otro residuo' scrolleando", ok)
+        ctx.close()
+    # foco atrapado en el diálogo y en el menú
+    ctx, pg = abrir(b, service_workers="block")
+    ir(pg, url, RESULTADOS_4["verde"])
+    pg.click("#btn-fuente")
+    pg.wait_for_selector("[role=dialog]")
+    fuera = []
+    for i in range(8):
+        pg.keyboard.press("Tab" if i < 5 else "Shift+Tab")
+        if not pg.evaluate("document.querySelector('[role=dialog]').contains(document.activeElement)"):
+            fuera.append(i)
+    check("diálogo Fuente: Tab y Shift+Tab no sacan el foco", not fuera, str(fuera))
+    ir(pg, url, "#/")
+    pg.click("#btn-menu")
+    pg.wait_for_selector(".menu")
+    fuera = []
+    for i in range(8):
+        pg.keyboard.press("Tab" if i < 5 else "Shift+Tab")
+        if not pg.evaluate("document.querySelector('.menu').contains(document.activeElement)"):
+            fuera.append(i)
+    check("menú: Tab y Shift+Tab no sacan el foco", not fuera, str(fuera))
+    # Enter con varios resultados
+    ir(pg, url, "#/")
+    pg.fill("#q", "caja")
+    pg.wait_for_selector(".zona-buscar a.leng")
+    pg.press("#q", "Enter")
+    pg.wait_for_timeout(400)
+    foco = pg.evaluate("document.activeElement.textContent.trim()")
+    pg.wait_for_function("document.querySelector('#anuncio').textContent.length > 0", timeout=3000)
+    anuncio = pg.inner_text("#anuncio")
+    check("Enter con 2 o más resultados: anuncia y lleva el foco al primero",
+          "Caja" in foco and "Elegí uno" in anuncio, f"{foco!r} / {anuncio!r}")
+    check("durante la búsqueda sigue habiendo un h1", pg.locator("h1").count() >= 1)
+    ctx.close()
+    if capturas:
+        ctx, pg = abrir(b, service_workers="block")
+        ir(pg, url, RESULTADOS_4["verde"])
+        pg.screenshot(path=f"{capturas}/resultado-verde-360x640.png")
+        ir(pg, url, "#/r/botella-plastico")
+        pg.screenshot(path=f"{capturas}/pregunta1-botella-360x640.png")
+        ir(pg, url, "#/r/botella-plastico/no")
+        pg.screenshot(path=f"{capturas}/pregunta2-botella-360x640.png")
+        ctx.close()
+
+
 def correr(url, capturas):
     with sync_playwright() as p:
         b = p.chromium.launch()
-        for prueba in (prueba_carga_y_peso, prueba_asistente, prueba_teclado_y_formato, prueba_offline, prueba_actualizacion):
+        for prueba in (prueba_carga_y_peso, prueba_asistente, prueba_teclado_y_formato, prueba_offline, prueba_actualizacion, prueba_correcciones):
             try:
                 prueba(b, url, capturas)
             except Exception as e:  # una prueba que se rompe no tapa a las demás

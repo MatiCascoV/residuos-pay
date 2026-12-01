@@ -2,7 +2,7 @@
 
 Herramienta de la **Intendencia de Paysandú · UGACC** para ayudar a los vecinos a clasificar los residuos del hogar: en qué tacho va cada cosa (verde, el de valorizables, o negro, el de mezclados) y qué hacer con lo que no va en ninguno.
 
-Es la versión web liviana de la app: se abre en el navegador del celular, sin instalar nada desde una tienda.
+Se abre en el navegador del celular, sin instalar nada desde una tienda.
 
 **https://maticascov.github.io/clasifica-paysandu/**
 
@@ -22,6 +22,7 @@ HTML, CSS y JavaScript moderno (módulos ES), sin framework y sin paso de compil
 index.html              página única
 css/estilos.css         sistema visual (todo en rem: respeta el tamaño de letra)
 js/dominio.js           lógica: motor del árbol de preguntas y buscador (sin DOM)
+js/arranque.js          empieza a bajar el paquete
 js/app.js               pantallas, rutas (hash) y accesibilidad
 js/dibujos.js           tachos, octógono e íconos en SVG
 js/objetos.js           dibujos de los objetos
@@ -35,15 +36,15 @@ Peso aproximado: unos 75 KB en la primera carga (con gzip) y unos 140 KB en tota
 
 ## Actualizar el contenido
 
-La web no lee el paquete de contenido de la app directamente: usa una copia reducida que tiene solo los campos que muestra (sin notas ni datos de revisión interna). Para actualizarla:
+La web no lee el paquete de contenido completo: usa una copia reducida con solo los campos que necesita para mostrar (lista blanca). Quedan afuera las notas, los orígenes, las referencias y los estados de revisión interna. Para actualizarla:
 
-1. Con el paquete de contenido de la app a mano, corré:
-   `node herramientas/paquete-publico.mjs ruta/al/paquete-de-la-app.json`
+1. Con el paquete de contenido a mano, corré:
+   `node herramientas/paquete-publico.mjs ruta/al/paquete.json`
    Eso escribe `datos/paquete.json` (lista blanca de campos, minificado). Necesita Node 18 o más y no tiene dependencias.
 2. Corré el validador: `node herramientas/validar.mjs`. Verifica que el paquete carga, que todas las referencias existen y que todos los caminos del árbol terminan en un resultado.
 3. Subí el cambio a `main`. El workflow vuelve a validar y publica solo.
 
-Si la web llega a usar un campo nuevo, hay que sumarlo a la lista de `herramientas/paquete-publico.mjs`.
+Lo único de revisión que se publica es el aviso "Esta respuesta está en revisión" en las respuestas marcadas, y si falta la información de dónde llevar algo. Si la web llega a usar un campo nuevo, hay que sumarlo a la lista de `herramientas/paquete-publico.mjs`.
 
 Los celulares que ya tienen la web guardada reciben el contenido nuevo la próxima vez que la abren (se muestra lo guardado al instante y se baja la versión nueva en segundo plano).
 
@@ -71,6 +72,10 @@ python herramientas/probar.py
 El workflow `.github/workflows/pages.yml` corre en cada push a `main`: valida el paquete, arma el sitio sin las herramientas ni este README y lo despliega a GitHub Pages con las acciones oficiales. En la configuración del repositorio, Pages tiene que estar en **Source: GitHub Actions**.
 
 Todas las rutas son relativas, así que la web vive bien bajo `/clasifica-paysandu/`.
+
+## Licencia
+
+El código de este repositorio es MIT (ver [`LICENSE`](LICENSE)). Las tipografías tienen su propia licencia, la SIL Open Font License 1.1 (ver abajo). Las reglas de clasificación son un borrador en revisión y pueden cambiar.
 
 ## Licencias de las tipografías
 
