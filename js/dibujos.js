@@ -45,8 +45,8 @@ const flecha = 'M20.3 16.4Q21.9 19 18.6 19H9M11.6 16.4L9 19l2.6 2.6';
 // [viewBox, markup]
 const ICONOS = {
   reciclables: [24, linea(`<path d="${flecha}"/><path d="${flecha}" transform="rotate(120 12 13.2)"/><path d="${flecha}" transform="rotate(240 12 13.2)"/>`, 2.1)],
-  organicos: [24, linea('<path d="M5 19.5c0-8.6 5.6-14.5 14.5-14.5 0 9-5.9 14.5-14.5 14.5z"/><path d="M5 19.5l8.5-8.5"/>')],
-  'no-reciclables': [24, linea('<path d="M4 6.5h16M9.5 6.5V4h5v2.5M6 6.5l1.1 13.5h9.8L18 6.5M10 10.5v6M14 10.5v6"/>', 2.1)],
+  organicos: [24, linea('<path d="M5 19.5c0-8.6 5.6-14.5 14.5-14.5 0 9-5.9 14.5-14.5 14.5z"/><path d="M5 19.5l8.5-8.5"/>', 2.1)],
+  'no-reciclables': [24, linea('<path d="M8.2 9.8C5.6 11.9 4.6 15.4 5.6 18.2c.7 1.9 3 2.8 6.4 2.8s5.7-.9 6.4-2.8c1-2.8 0-6.3-2.6-8.4"/><path d="M8.2 9.8h7.6M9.4 9.8L10.6 6.4M14.6 9.8L13.4 6.4M10.6 6.4C10.2 5 8.6 4.6 8.1 5.6M13.4 6.4C13.8 5 15.4 4.6 15.9 5.6"/>', 2.1)],
   especiales: [24, linea('<rect x="7" y="5.5" width="10" height="15.5" rx="1.6"/><path d="M10 3h4M12 9v4.4M9.8 11.2h4.4M9.8 17h4.4"/>', 2.1)],
   chevron: [24, linea('<path d="M9.5 6l6 6-6 6"/>')],
   derecha: [16, linea('<path d="M2 8h11M8.5 3.5L13 8l-4.5 4.5"/>', 2.4)],
