@@ -29,6 +29,14 @@ export function tachoSVG(lado, etiqueta = '') {
     + '<circle cx="16" cy="29.5" r="2.2" fill="#F3F2EE"/></g></g></svg>';
 }
 
+/** Tacho en miniatura, solo contorno, del color del texto (currentColor). Decorativo. */
+export function tachoMini() {
+  return '<svg class="tacho-mini" viewBox="0 0 100 120" aria-hidden="true" focusable="false">'
+    + '<g fill="none" stroke="currentColor" stroke-width="9" stroke-linejoin="round" stroke-linecap="round">'
+    + '<path d="M21.5 33h65L80.5 105.5q-.4 2.5-2.9 2.5H30.8q-2.5 0-2.9-2.5z"/>'
+    + '<path d="M14 24h72v10H14z"/><circle cx="30" cy="104" r="9"/></g></svg>';
+}
+
 /** Octógono del especial: sello blanco con doble trazo de tinta. */
 export function octogonoSVG(clase = '') {
   const ext = '59.6,4 140.4,4 196,59.6 196,140.4 140.4,196 59.6,196 4,140.4 4,59.6';
@@ -46,7 +54,7 @@ const flecha = 'M20.3 16.4Q21.9 19 18.6 19H9M11.6 16.4L9 19l2.6 2.6';
 const ICONOS = {
   reciclables: [24, linea(`<path d="${flecha}"/><path d="${flecha}" transform="rotate(120 12 13.2)"/><path d="${flecha}" transform="rotate(240 12 13.2)"/>`, 2.1)],
   organicos: [24, linea('<path d="M5 19.5c0-8.6 5.6-14.5 14.5-14.5 0 9-5.9 14.5-14.5 14.5z"/><path d="M5 19.5l8.5-8.5"/>', 2.1)],
-  'no-reciclables': [24, linea('<path d="M8.2 9.8C5.6 11.9 4.6 15.4 5.6 18.2c.7 1.9 3 2.8 6.4 2.8s5.7-.9 6.4-2.8c1-2.8 0-6.3-2.6-8.4"/><path d="M8.2 9.8h7.6M9.4 9.8L10.6 6.4M14.6 9.8L13.4 6.4M10.6 6.4C10.2 5 8.6 4.6 8.1 5.6M13.4 6.4C13.8 5 15.4 4.6 15.9 5.6"/>', 2.1)],
+  'no-reciclables': [24, linea('<path d="M10.4 8.6C7.9 10.1 6 13 6 17c0 2.6 1.4 4.5 3.5 4.5h5c2.1 0 3.5-1.9 3.5-4.5 0-4-1.9-6.9-4.4-8.4"/><path d="M10.4 8.6h3.2"/><path d="M10.6 8.6L7.6 3.8c-.3-.6.3-1.2.9-.9L12 5.6M13.4 8.6l3-4.8c.3-.6-.3-1.2-.9-.9L12 5.6"/>', 2.1)],
   especiales: [24, linea('<rect x="7" y="5.5" width="10" height="15.5" rx="1.6"/><path d="M10 3h4M12 9v4.4M9.8 11.2h4.4M9.8 17h4.4"/>', 2.1)],
   chevron: [24, linea('<path d="M9.5 6l6 6-6 6"/>')],
   derecha: [16, linea('<path d="M2 8h11M8.5 3.5L13 8l-4.5 4.5"/>', 2.4)],
