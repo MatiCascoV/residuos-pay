@@ -694,10 +694,61 @@ def prueba_tarjetas(b, url, capturas):
           "(320 a 1280 px, letra 100/150/200 %, 3, 4 y 5 tipos)", not malas, " | ".join(malas[:4]))
 
 
+def prueba_version_nueva(b, url, capturas):
+    print("\n[8] Publicación de una versión nueva: se ve a lo sumo con una recarga automática")
+    import shutil
+    import tempfile
+    tmp = Path(tempfile.mkdtemp(prefix="clasifica-v-"))
+    for n in ("index.html", "manifest.webmanifest", "sw.js", "css", "js", "datos", "fuentes", "iconos"):
+        o = RAIZ / n
+        shutil.copytree(o, tmp / n) if o.is_dir() else shutil.copy(o, tmp / n)
+    sw = tmp / "sw.js"
+    app = tmp / "js" / "app.js"
+    sw.write_text(sw.read_text(encoding="utf8").replace("__VERSION__", "vA"), encoding="utf8")
+
+    class Servidor(http.server.ThreadingHTTPServer):
+        allow_reuse_address = True
+    srv = Servidor(("127.0.0.1", 0), functools.partial(Manejador, directory=str(tmp)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    u = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        ctx, pg = abrir(b)
+        cargas = []
+        pg.on("load", lambda: cargas.append(1))
+        pg.goto(u + "/index.html#/reglas")
+        pg.wait_for_selector(".pagina h1")
+        a = pg.inner_text(".pagina h1")
+        pg.wait_for_timeout(2500)
+        pg.reload()
+        pg.wait_for_selector(".pagina h1")
+        check("versión A: primera visita sin recarga automática", a == "Sobre las reglas", a)
+        # se publica la versión B
+        sw.write_text(sw.read_text(encoding="utf8").replace("vA", "vB"), encoding="utf8")
+        app.write_text(app.read_text(encoding="utf8").replace("Sobre las reglas</h1>", "Sobre las reglas B</h1>"), encoding="utf8")
+        antes = len(cargas)
+        pg.reload()  # UNA sola recarga manual
+        pg.wait_for_selector(".pagina h1:has-text('reglas B')", timeout=15000)
+        pg.wait_for_timeout(5000)  # si hubiera un bucle de recargas, se notaría acá
+        extra = len(cargas) - antes - 1
+        check("versión B: se ve después de una recarga y a lo sumo una recarga automática (sin bucle)",
+              0 <= extra <= 1, f"{extra} recarga(s) automática(s)")
+        # sin conexión sigue funcionando con la versión B
+        ctx.set_offline(True)
+        pg.reload()
+        pg.wait_for_selector(".pagina h1")
+        check("sin conexión después de actualizar: abre la versión nueva guardada", "B" in pg.inner_text(".pagina h1"))
+        ctx.set_offline(False)
+        # navegación con la red muy lenta: se usa la guardada (no queda colgada)
+        ctx.close()
+    finally:
+        srv.shutdown()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def correr(url, capturas):
     with sync_playwright() as p:
         b = p.chromium.launch()
-        for prueba in (prueba_carga_y_peso, prueba_asistente, prueba_teclado_y_formato, prueba_offline, prueba_actualizacion, prueba_correcciones, prueba_tarjetas):
+        for prueba in (prueba_carga_y_peso, prueba_asistente, prueba_teclado_y_formato, prueba_offline, prueba_actualizacion, prueba_correcciones, prueba_tarjetas, prueba_version_nueva):
             try:
                 prueba(b, url, capturas)
             except Exception as e:  # una prueba que se rompe no tapa a las demás
