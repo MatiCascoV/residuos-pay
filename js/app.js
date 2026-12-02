@@ -764,7 +764,20 @@ render();
 cargar();
 
 if ('serviceWorker' in navigator) {
+  // Si ya había un service worker, una versión nueva que toma el control recarga la página
+  // una sola vez (así nunca se mezcla HTML nuevo con JS viejo). En la primera visita no.
+  const habiaControlador = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!habiaControlador || history.state?.recargado) return;
+    history.replaceState({ ...history.state, recargado: true }, '', location.href);
+    location.reload();
+  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Sin funcionamiento offline:', e));
+    if (history.state?.recargado) {
+      setTimeout(() => history.replaceState({ ...history.state, recargado: undefined }, '', location.href), 4000);
+    }
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+      .then((registro) => registro?.update())
+      .catch((e) => console.warn('Sin funcionamiento offline:', e));
   });
 }

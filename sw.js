@@ -72,8 +72,30 @@ self.addEventListener('fetch', (evento) => {
     evento.respondWith(staleWhileRevalidate(pedido, clave, evento));
     return;
   }
+  if (pedido.mode === 'navigate') {
+    evento.respondWith(redPrimero(pedido, evento));
+    return;
+  }
   evento.respondWith(cachePrimero(pedido, clave));
 });
+
+const ESPERA_RED_MS = 3000;
+
+// Las páginas (index.html) van por la red primero: después de una publicación la primera
+// visita ya trae el HTML nuevo. Sin red, o si tarda más de ESPERA_RED_MS, se usa la guardada.
+async function redPrimero(pedido, evento) {
+  const cache = await caches.open(CACHE_WEB);
+  const claveIndex = new Request(new URL('index.html', self.registration.scope).href);
+  const bajada = fetch(pedido).then((red) => {
+    if (red.ok && red.type === 'basic') cache.put(claveIndex, red.clone());
+    return red;
+  });
+  evento.waitUntil(bajada.catch(() => {}));
+  const espera = new Promise((resolver) => setTimeout(() => resolver(null), ESPERA_RED_MS));
+  const red = await Promise.race([bajada.catch(() => null), espera]);
+  if (red) return red;
+  return (await cache.match(claveIndex)) ?? bajada;
+}
 
 async function cachePrimero(pedido, clave) {
   const cache = await caches.open(CACHE_WEB);
