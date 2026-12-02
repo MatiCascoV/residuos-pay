@@ -221,9 +221,7 @@ h1[tabindex="-1"]:focus, [tabindex="-1"]:focus { outline: none; }
 .tipo-t { display: block; margin-top: .75rem; font-weight: 700; font-size: 1.125rem; line-height: 1.15; text-wrap: balance; }
 .tipo-b { display: block; margin-top: .1875rem; font-size: 1rem; line-height: 1.25; color: var(--bajada); text-wrap: balance; }
 .tipo-v { display: flex; align-items: flex-start; gap: .375rem; margin-top: .5rem; font-size: 1rem; font-weight: 700; line-height: 1.2; color: var(--titulo); text-wrap: balance; }
-.tipo-v .cuadro { flex: none; width: .75rem; height: .75rem; margin-top: .25rem; border: 2px solid var(--titulo); background: var(--tacho, transparent); }
-.tipo[data-tacho="verde"] { --tacho: #1C6A39; }
-.tipo[data-tacho="negro"] { --tacho: #17191A; }
+.tipo-v .tacho-mini { flex: none; width: auto; height: 1.2rem; aspect-ratio: 100 / 120; color: var(--titulo); }
 .tipo-v .octogono { flex: none; width: 1rem; height: 1rem; margin-top: .125rem; }
 .sigue.sigue-vista { position: absolute; left: 0; right: 0; bottom: 0; padding: 1.25rem var(--g) .125rem; color: var(--tinta2); background: linear-gradient(rgba(243, 242, 238, 0), var(--papel) 55%); pointer-events: none; }
 .tipo .chev { position: absolute; right: .625rem; top: .875rem; color: var(--titulo); }

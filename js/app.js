@@ -4,7 +4,7 @@
 // así que el botón "atrás" del celular vuelve un paso y los enlaces se comparten.
 
 import { Paquete, Buscador, siguiente, opcionPorId, MINIMO_LETRAS } from './dominio.js';
-import { tachoSVG, octogonoSVG, icono, tilde, cruz, JARRA, BORDE_TIERRA } from './dibujos.js';
+import { tachoSVG, tachoMini, octogonoSVG, icono, tilde, cruz, JARRA, BORDE_TIERRA } from './dibujos.js';
 import { svgObjeto } from './objetos.js';
 
 const NOMBRE_APP = 'Clasificá Paysandú';
@@ -271,7 +271,7 @@ function pintarZona() {
       <div class="tipos-caja"><div class="tipos${p.tipos.length % 2 ? ' tipos--impar' : ''}">${p.tipos.map((t, i) => {
         const tacho = t.tacho === 'verde' ? 'Va al tacho verde' : t.tacho === 'negro' ? 'Va al tacho negro' : 'Guardalo aparte';
         const unir = (s) => (s.split(' ').length > 2 ? s.replace(/ (\S+)$/, '\u00a0$1') : s); // las dos últimas palabras no se separan
-        const marca = t.tacho ? `<i class="cuadro" aria-hidden="true"></i>` : octogonoSVG();
+        const marca = t.tacho ? tachoMini() : octogonoSVG();
         return `
         <a class="tipo t-${esc(t.id)}" href="${armar({ vista: 'tipo', id: t.id })}" style="--i:${i}" data-tacho="${esc(t.tacho ?? '')}"
           aria-label="${esc(`${t.titulo}: ${t.bajada.toLowerCase()}. ${tacho}. Ver ficha`)}">
